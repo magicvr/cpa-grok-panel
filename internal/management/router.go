@@ -292,22 +292,23 @@ type settingsUpdateRequest struct {
 	DebtFail429                *float64 `json:"debt_fail_429"`
 	DebtSuccessDecay           *float64 `json:"debt_success_decay"`
 	PriorityLive               *int     `json:"priority_live"`
+	PriorityWatch              *int     `json:"priority_watch"`
 	PriorityInvalid            *int     `json:"priority_invalid"`
 	PriorityDead               *int     `json:"priority_dead"`
 	PriorityThrottled          *int     `json:"priority_throttled"`
 	PriorityUnknown            *int     `json:"priority_unknown"`
 	PriorityError              *int     `json:"priority_error"`
 	// Legacy aliases (accepted, mapped into priority_*).
-	WatchPriority          *int     `json:"watch_priority"`
-	AnomalyPriority        *int     `json:"anomaly_priority"`
-	DeadPriority           *int     `json:"dead_priority"`
-	DefaultRestorePriority *int     `json:"default_restore_priority"`
-	SoftDemotionPriority   *int     `json:"soft_demotion_priority"`
-	SoftDebtThreshold      *float64 `json:"soft_debt_threshold"`
-	HardDebtThreshold      *float64 `json:"hard_debt_threshold"`
-	DemotionPriority       *int     `json:"demotion_priority"`
-	FreeUserDailyTokenLimit *uint64 `json:"free_user_daily_token_limit"`
-	OutboundProxyURL        *string `json:"outbound_proxy_url"`
+	WatchPriority           *int     `json:"watch_priority"`
+	AnomalyPriority         *int     `json:"anomaly_priority"`
+	DeadPriority            *int     `json:"dead_priority"`
+	DefaultRestorePriority  *int     `json:"default_restore_priority"`
+	SoftDemotionPriority    *int     `json:"soft_demotion_priority"`
+	SoftDebtThreshold       *float64 `json:"soft_debt_threshold"`
+	HardDebtThreshold       *float64 `json:"hard_debt_threshold"`
+	DemotionPriority        *int     `json:"demotion_priority"`
+	FreeUserDailyTokenLimit *uint64  `json:"free_user_daily_token_limit"`
+	OutboundProxyURL        *string  `json:"outbound_proxy_url"`
 }
 
 type settingsResponse struct {
@@ -330,7 +331,7 @@ func (router *Router) updateSettings(update settingsUpdateRequest) (application.
 		update.BatchOperationConcurrency == nil &&
 		update.AttributedFailureThreshold == nil && update.CountStatus429 == nil && update.CountStatus5XX == nil &&
 		update.DebtProbeThreshold == nil && update.DebtFail401 == nil && update.DebtFail429 == nil && update.DebtSuccessDecay == nil &&
-		update.PriorityLive == nil && update.PriorityInvalid == nil && update.PriorityDead == nil &&
+		update.PriorityLive == nil && update.PriorityWatch == nil && update.PriorityInvalid == nil && update.PriorityDead == nil &&
 		update.PriorityThrottled == nil && update.PriorityUnknown == nil && update.PriorityError == nil &&
 		update.WatchPriority == nil && update.AnomalyPriority == nil && update.DeadPriority == nil &&
 		update.DefaultRestorePriority == nil &&
@@ -355,7 +356,7 @@ func (router *Router) updateSettings(update settingsUpdateRequest) (application.
 	for name, value := range map[string]*float64{
 		"debt_probe_threshold": update.DebtProbeThreshold, "soft_debt_threshold": update.SoftDebtThreshold,
 		"hard_debt_threshold": update.HardDebtThreshold,
-		"debt_fail_401": update.DebtFail401, "debt_fail_429": update.DebtFail429, "debt_success_decay": update.DebtSuccessDecay,
+		"debt_fail_401":       update.DebtFail401, "debt_fail_429": update.DebtFail429, "debt_success_decay": update.DebtSuccessDecay,
 	} {
 		if value != nil && (math.IsNaN(*value) || math.IsInf(*value, 0) || *value < 0 || *value > 1_000_000) {
 			return application.Settings{}, fmt.Errorf("%s 必须在 0..1000000 范围内", name)
@@ -369,7 +370,7 @@ func (router *Router) updateSettings(update settingsUpdateRequest) (application.
 	}
 	const minPriority, maxPriority = -1_000_000, 1_000_000
 	for name, value := range map[string]*int{
-		"priority_live": update.PriorityLive, "priority_invalid": update.PriorityInvalid,
+		"priority_live": update.PriorityLive, "priority_watch": update.PriorityWatch, "priority_invalid": update.PriorityInvalid,
 		"priority_dead": update.PriorityDead, "priority_throttled": update.PriorityThrottled,
 		"priority_unknown": update.PriorityUnknown, "priority_error": update.PriorityError,
 		"watch_priority": update.WatchPriority, "anomaly_priority": update.AnomalyPriority,
@@ -439,6 +440,13 @@ func (router *Router) updateSettings(update settingsUpdateRequest) (application.
 		} else if update.DefaultRestorePriority != nil {
 			settings.PriorityLive = *update.DefaultRestorePriority
 		}
+		if update.PriorityWatch != nil {
+			settings.PriorityWatch = *update.PriorityWatch
+		} else if update.WatchPriority != nil {
+			settings.PriorityWatch = *update.WatchPriority
+		} else if update.SoftDemotionPriority != nil {
+			settings.PriorityWatch = *update.SoftDemotionPriority
+		}
 		if update.PriorityInvalid != nil {
 			settings.PriorityInvalid = *update.PriorityInvalid
 		}
@@ -470,12 +478,9 @@ func (router *Router) updateSettings(update settingsUpdateRequest) (application.
 		settings.DemotionPriority = settings.PriorityDead
 		settings.DefaultRestorePriority = settings.PriorityLive
 		settings.AnomalyPriority = settings.PriorityError
-		if update.WatchPriority != nil {
-			settings.WatchPriority = *update.WatchPriority
-		} else if update.SoftDemotionPriority != nil {
-			settings.WatchPriority = *update.SoftDemotionPriority
-		}
-		settings.SoftDemotionPriority = settings.WatchPriority
+		// Legacy mirrors stay aligned with priority_watch.
+		settings.WatchPriority = settings.PriorityWatch
+		settings.SoftDemotionPriority = settings.PriorityWatch
 		settings.SoftDebtThreshold = settings.DebtProbeThreshold
 		if update.FreeUserDailyTokenLimit != nil {
 			settings.FreeUserDailyTokenLimit = *update.FreeUserDailyTokenLimit

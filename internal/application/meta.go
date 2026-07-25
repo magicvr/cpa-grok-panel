@@ -24,9 +24,10 @@ func DefaultSettings() Settings {
 		AttributedFailureStatuses: []int{401, 403},
 		DebtProbeThreshold:        2.0,
 		DebtFail401:               1.5, DebtFail429: 0.5, DebtSuccessDecay: 1.0,
-		PriorityLive: 0, PriorityInvalid: -50, PriorityDead: -100,
+		PriorityLive: 0, PriorityWatch: -10, PriorityInvalid: -50, PriorityDead: -100,
 		PriorityThrottled: -50, PriorityUnknown: -10, PriorityError: -50,
 		// Legacy mirrors (ignored by v0.7 policy; kept for older JSON readers).
+		// WatchPriority maps into priority_watch on upgrade when priority_watch is unset.
 		WatchPriority: -10, AnomalyPriority: -50, DeadPriority: -100,
 		DefaultRestorePriority: 0, DemotionPriority: -100, SoftDemotionPriority: -10,
 		SoftDebtThreshold: 2.0, HardDebtThreshold: 4.5,
@@ -44,6 +45,8 @@ func PriorityForProbeStatus(settings Settings, status string) int {
 	switch domain.CanonicalProbeStatus(status, 0) {
 	case domain.ProbeStatusLive:
 		return settings.PriorityLive
+	case domain.ProbeStatusWatch:
+		return settings.PriorityWatch
 	case domain.ProbeStatusInvalid:
 		return settings.PriorityInvalid
 	case domain.ProbeStatusDead:
@@ -99,6 +102,7 @@ func LoadSettings() Settings {
 	settings.DebtFail429 = envFloat("CPA_GROK_DEBT_FAIL_429", settings.DebtFail429, 0, 1_000_000)
 	settings.DebtSuccessDecay = envFloat("CPA_GROK_DEBT_SUCCESS_DECAY", settings.DebtSuccessDecay, 0, 1_000_000)
 	settings.PriorityLive = envInt("CPA_GROK_PRIORITY_LIVE", settings.PriorityLive, -1_000_000, 1_000_000)
+	settings.PriorityWatch = envInt("CPA_GROK_PRIORITY_WATCH", settings.PriorityWatch, -1_000_000, 1_000_000)
 	settings.PriorityInvalid = envInt("CPA_GROK_PRIORITY_INVALID", settings.PriorityInvalid, -1_000_000, 1_000_000)
 	settings.PriorityDead = envInt("CPA_GROK_PRIORITY_DEAD", settings.PriorityDead, -1_000_000, 1_000_000)
 	settings.PriorityThrottled = envInt("CPA_GROK_PRIORITY_THROTTLED", settings.PriorityThrottled, -1_000_000, 1_000_000)
@@ -145,7 +149,7 @@ func LoadSettings() Settings {
 	return NormalizeSettings(settings)
 }
 
-// NormalizeSettings fills v0.7.0 priority_* from legacy fields when upgrading persisted settings.
+// NormalizeSettings fills v0.7.0+ priority_* from legacy fields when upgrading persisted settings.
 // Note: priority_live default is 0 (valid). Other priority_* zeros are filled with product defaults
 // unless a fully-legacy blob is detected (all priority_* zero with legacy watch/anomaly/dead set).
 func NormalizeSettings(settings Settings) Settings {
@@ -157,7 +161,7 @@ func NormalizeSettings(settings Settings) Settings {
 		}
 	}
 	defaults := DefaultSettings()
-	allNewZero := settings.PriorityLive == 0 && settings.PriorityInvalid == 0 &&
+	allNewZero := settings.PriorityLive == 0 && settings.PriorityWatch == 0 && settings.PriorityInvalid == 0 &&
 		settings.PriorityDead == 0 && settings.PriorityThrottled == 0 &&
 		settings.PriorityUnknown == 0 && settings.PriorityError == 0
 	legacyPresent := settings.DeadPriority != 0 || settings.AnomalyPriority != 0 ||
@@ -185,8 +189,16 @@ func NormalizeSettings(settings Settings) Settings {
 			settings.PriorityDead = defaults.PriorityDead
 		}
 		settings.PriorityUnknown = defaults.PriorityUnknown
+		if settings.WatchPriority != 0 {
+			settings.PriorityWatch = settings.WatchPriority
+		} else if settings.SoftDemotionPriority != 0 {
+			settings.PriorityWatch = settings.SoftDemotionPriority
+		} else {
+			settings.PriorityWatch = defaults.PriorityWatch
+		}
 	} else if allNewZero {
 		settings.PriorityLive = defaults.PriorityLive
+		settings.PriorityWatch = defaults.PriorityWatch
 		settings.PriorityInvalid = defaults.PriorityInvalid
 		settings.PriorityDead = defaults.PriorityDead
 		settings.PriorityThrottled = defaults.PriorityThrottled
@@ -227,13 +239,24 @@ func NormalizeSettings(settings Settings) Settings {
 		if settings.PriorityUnknown == 0 {
 			settings.PriorityUnknown = defaults.PriorityUnknown
 		}
+		if settings.PriorityWatch == 0 {
+			if settings.WatchPriority != 0 {
+				settings.PriorityWatch = settings.WatchPriority
+			} else if settings.SoftDemotionPriority != 0 {
+				settings.PriorityWatch = settings.SoftDemotionPriority
+			} else {
+				settings.PriorityWatch = defaults.PriorityWatch
+			}
+		}
 	}
 
 	settings.DeadPriority = settings.PriorityDead
 	settings.DemotionPriority = settings.PriorityDead
 	settings.AnomalyPriority = settings.PriorityError
 	settings.DefaultRestorePriority = settings.PriorityLive
-	settings.SoftDemotionPriority = settings.WatchPriority
+	// Keep legacy watch_priority in sync with priority_watch for older JSON readers.
+	settings.WatchPriority = settings.PriorityWatch
+	settings.SoftDemotionPriority = settings.PriorityWatch
 	settings.SoftDebtThreshold = settings.DebtProbeThreshold
 	return settings
 }

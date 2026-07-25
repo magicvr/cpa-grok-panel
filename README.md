@@ -7,7 +7,7 @@
 **CLIProxyAPI（CPA）** 的 Grok / xAI OAuth 账号运维面板。
 
 在 CPA 管理页集中查看账号状态、Token 用量与套餐缓存，并安全地启用 / 停用 / 设置优先级 / 删除账号。  
-插件 id：`cpa-grok-panel` · 当前文档对应 **v0.7.2**（Linux **amd64 / arm64** · Windows **amd64 / arm64**）。
+插件 id：`cpa-grok-panel` · 当前文档对应 **v0.8.0**（Linux **amd64 / arm64** · Windows **amd64 / arm64**）。
 
 ## 友链
 
@@ -32,17 +32,17 @@
 | --- | --- |
 | **账号列表** | 展示 xAI OAuth 账号的套餐、启停、风控标记、优先级、请求数与用量 |
 | **批量测活** | 面板经 CPA `POST /v0/management/api-call`（`data` 字符串 body）对 `…/v1/responses` 发极短 grok-4.5 请求；结果 `POST /accounts/apply-probe`（`source=manual`）；**始终**绑定 priority；**不**顺带刷套餐 |
-| **自动测活** | Go 侧 `host.auth.get` 取 token + 可选 proxy，POST 同一 endpoint；**debt ≥ 阈值**触发（`source=auto`） |
+| **自动测活** | Go 侧 `host.auth.get` 取 token + 可选 proxy，POST 同一 endpoint；**debt ≥ 阈值**先标【观察】再触发（`source=auto`） |
 | **批量刷新套餐** | 独立按钮；原 billing 逻辑；**不**清掉测活结果 |
 | **套餐列** | badge：`Unknown`（plan=unknown）/ Free / SuperGrok / SuperGrok Heavy；失败记 unknown |
-| **存活列** | 唯一状态机：正常 / 无效 / 死号 / 限流 / 异常 / 未知（中文 UI；存盘小写英文） |
+| **存活列** | 唯一状态机：正常 / **观察** / 无效 / 死号 / 限流 / 异常 / 未知（中文 UI；存盘小写英文） |
 | **priority 绑定** | 存活状态变更时同步写 CPA auth `priority`；可对已选账号 **刷新优先级**（按当前存活强制写回，不改 probe） |
 | **用量列** | `用量/限额` + 进度条；付费用 billing；Free 用插件日 token 与 Free 日限额（默认 2M） |
 | **用量统计** | 累计 CPA `usage` 回调真实 input / output / total token |
 | **请求数 host 补偿** | `host.auth.list` success/failed 相对周期 baseline 的增量补偿；与每日清零兼容 |
 | **账号操作** | 单账号：启用/停用、测活、重签、删除；批量：启停、刷新优先级、测活、刷套餐、重签、安全删除（**无**手动设 priority / 降权） |
 | **批量重签（refresh_token）** | auth 文件 `refresh_token` 换票写回；**不含** SSO；成功后存活→未知 + `priority_unknown`；出站用 `outbound_proxy_url` / `CPA_GROK_OUTBOUND_PROXY`（≠ CPA `proxy-url`） |
-| **积分→自动测活** | 失败按权重加 debt；成功可衰减；`debt ≥ debt_probe_threshold` → 清零 debt → 自动测活；死号冻结积分 |
+| **积分→观察→自动测活** | 失败按权重加 debt；成功可衰减；`debt ≥ debt_probe_threshold` → 清零 debt → **【观察】** + `priority_watch` → 自动测活；死号冻结积分 |
 | **成功回血** | 任意 usage success 且存活≠正常 → 正常 + `priority_live` + 清 debt |
 | **外观主题** | 设置页：跟随 CPA / 暗色 / 亮色 |
 | **安全删除** | 删除前校验 `auth_index` 与精确文件名；成功后清理插件 state |
@@ -89,7 +89,7 @@ https://raw.githubusercontent.com/magicvr/cpa-grok-panel/main/registry.json
 | --- | --- |
 | `id` | `cpa-grok-panel` |
 | `name` | Grok 账号面板 |
-| `version` | 与最新 Release 对齐（如 `0.7.2`） |
+| `version` | 与最新 Release 对齐（如 `0.8.0`） |
 | `repository` | `https://github.com/magicvr/cpa-grok-panel` |
 
 ```bash
@@ -118,7 +118,7 @@ plugins:
 
 1. 打开 CPA 管理页（如 `http://<cpa-host>:<port>/management.html`），用 management key 登录  
 2. **插件 / 插件商店** → 找到 **Grok 账号面板**（id `cpa-grok-panel`）  
-3. 选择版本（一般最新，如 `0.7.2`）并安装
+3. 选择版本（一般最新，如 `0.8.0`）并安装
 4. **完整停止并重新启动整个 CPA 进程**（原生 `.so`：热更新 / 只重载配置可能仍加载旧库）
 
 Management API 示例：
@@ -128,7 +128,7 @@ POST /v0/management/plugin-store/cpa-grok-panel/install
 Authorization: Bearer <management_key>
 Content-Type: application/json
 
-{"version":"0.7.2"}
+{"version":"0.8.0"}
 ```
 
 版本号为去掉 `v` 前缀的 semver，须与 [Releases](https://github.com/magicvr/cpa-grok-panel/releases) 已发布 tag 一致。
@@ -143,10 +143,10 @@ Content-Type: application/json
 适合不改 `store-sources`、离线拷包或商店链路不通。
 
 1. 在 [Releases](https://github.com/magicvr/cpa-grok-panel/releases) 按 CPA 主机架构下载  
-   - **Linux x86_64：** `cpa-grok-panel_0.7.2_linux_amd64.zip`  
-   - **Linux arm64：** `cpa-grok-panel_0.7.2_linux_arm64.zip`  
-   - **Windows x64：** `cpa-grok-panel_0.7.2_windows_amd64.zip`（根目录 `cpa-grok-panel.dll`）  
-   - **Windows ARM64：** `cpa-grok-panel_0.7.2_windows_arm64.zip`  
+   - **Linux x86_64：** `cpa-grok-panel_0.8.0_linux_amd64.zip`  
+   - **Linux arm64：** `cpa-grok-panel_0.8.0_linux_arm64.zip`  
+   - **Windows x64：** `cpa-grok-panel_0.8.0_windows_amd64.zip`（根目录 `cpa-grok-panel.dll`）  
+   - **Windows ARM64：** `cpa-grok-panel_0.8.0_windows_arm64.zip`  
    - （可选）`checksums.txt`  
 2. CPA **插件管理**里本地安装 / 上传该 zip  
    - zip **根目录**必须是 `cpa-grok-panel.so`，不要改包内结构  
@@ -206,6 +206,7 @@ Content-Type: application/json
 | HTTP/条件 | status 存盘 | UI | 默认 priority（可设置） |
 | --- | --- | --- | ---: |
 | 2xx / 成功回血 | `live` | **正常** | `priority_live` = 0 |
+| **积分 debt ≥ 阈值**（非测活 HTTP） | `watch` | **观察** | `priority_watch` = **-10** |
 | 401（兼容旧 `exceed`/`failure`） | `invalid` | **无效** | `priority_invalid` = -50 |
 | 403 | `dead` | **死号** | `priority_dead` = -100 |
 | 429（兼容旧 `cooling`） | `throttled` | **限流** | `priority_throttled` = -50 |
@@ -218,8 +219,9 @@ Content-Type: application/json
 
 | 场景 | 行为 |
 | --- | --- |
-| 任意测活结果（manual / auto） | 写 `probe_*` 并 **ApplyAliveStatus**（改 priority）；**无**「手动 live 不改档」例外 |
-| 成功 usage 且存活 ≠ 正常 | 标 **正常** + `priority_live` + 清 debt |
+| 任意测活结果（manual / auto） | 写 `probe_*` 并 **ApplyAliveStatus**（改 priority）；结果档 **不含** `watch`（`ClassifyProbeHTTP` / `ApplyProbeResult` 永不写观察） |
+| debt ≥ 阈值 | 清零 debt → **先** `ApplyAliveStatus(watch)`（`priority_watch`）→ **再** 入队自动测活 `source=auto` |
+| 成功 usage 且存活 ≠ 正常 | 标 **正常** + `priority_live` + 清 debt（含从观察回血） |
 | 重签成功 | `probe_status` 清空（未知）+ `priority_unknown` |
 
 ### 单账号操作
@@ -250,15 +252,15 @@ Content-Type: application/json
 
 目标：让失败 / 死号 / 限流 auth 少被 CPA 选中。插件**不实现 CPA 路由**，只写 `priority`。
 
-v0.7.0 **去掉**观察/异常/死号降权档（watch/anomaly）、half-open、手动降权/解除降权，改为**唯一存活状态机**绑定 priority。
+v0.7.0 **去掉**旧 demotion 档（watch/anomaly 作为降权 class）、half-open、手动降权/解除降权，改为**唯一存活状态机**绑定 priority。v0.8.0 在存活状态机中**重新引入【观察】**，但语义不同：仅由积分达限写入，不是测活 HTTP 分类结果。
 
-**积分策略（debt → 自动测活）**
+**积分策略（debt → 观察 → 自动测活）**
 
 | 事件 | 行为 |
 | --- | --- |
-| **success** | debt 衰减；若存活 ≠ 正常 → **正常** + `priority_live` + **清 debt** |
-| **failure**（401/403 默认计分；429 可选） | 按 `debt_fail_*` 加分；**死号冻结积分** |
-| debt ≥ `debt_probe_threshold`（默认 2.0） | **debt=0** → 自动测活（`source=auto`） |
+| **success** | debt 衰减；若存活 ≠ 正常 → **正常** + `priority_live` + **清 debt**（含观察回血） |
+| **failure**（401/403 默认计分；429 可选） | 按 `debt_fail_*` 加分；**死号冻结积分**（不因积分再触发观察/测活） |
+| debt ≥ `debt_probe_threshold`（默认 2.0） | **debt=0** → **【观察】** + `priority_watch` → 自动测活（`source=auto`） |
 | 连败阈值 | **不再**触发测活（字段可保留，诊断不展示） |
 
 priority 由 worker / `ApplyAliveStatus` **异步或同步**写入（优先 Management fields；否则 `host.auth.save`）。
@@ -287,11 +289,12 @@ priority 由 worker / `ApplyAliveStatus` **异步或同步**写入（优先 Mana
 | --- | ---: | --- |
 | `CPA_GROK_BATCH_CONCURRENCY` | `10` | 批量操作并发 1–50 |
 | `CPA_GROK_FAILURE_THRESHOLD` | `3` | 连败计数阈值（兼容保留；**不**再触发测活）1–100 |
-| `debt_probe_threshold` / `CPA_GROK_DEBT_PROBE_THRESHOLD` | `2.0` | 积分阈值：≥ 则清零 debt 并自动测活 |
+| `debt_probe_threshold` / `CPA_GROK_DEBT_PROBE_THRESHOLD` | `2.0` | 积分阈值：≥ 则清零 debt → 观察 → 自动测活 |
 | `debt_fail_401` / `CPA_GROK_DEBT_FAIL_401` | `1.5` | 401/403 debt 加分 |
 | `debt_fail_429` / `CPA_GROK_DEBT_FAIL_429` | `0.5` | 开启 429 计数时的 debt 加分 |
 | `debt_success_decay` / `CPA_GROK_DEBT_SUCCESS_DECAY` | `1.0` | 成功请求 debt 衰减 |
 | `priority_live` / `CPA_GROK_PRIORITY_LIVE` | `0` | 正常态写入的 priority |
+| `priority_watch` / `CPA_GROK_PRIORITY_WATCH` | `-10` | 观察态 priority（仅积分达限写入） |
 | `priority_invalid` / `CPA_GROK_PRIORITY_INVALID` | `-50` | 无效态 priority |
 | `priority_dead` / `CPA_GROK_PRIORITY_DEAD` | `-100` | 死号 priority（旧 `CPA_GROK_DEAD_PRIORITY` / `CPA_GROK_DEMOTION_PRIORITY` 为别名） |
 | `priority_throttled` / `CPA_GROK_PRIORITY_THROTTLED` | `-50` | 限流态 priority |
@@ -303,13 +306,22 @@ priority 由 worker / `ApplyAliveStatus` **异步或同步**写入（优先 Mana
 | `CPA_GROK_MANAGEMENT_KEY` | 未设置 | Management fields key；须与 BASE 成对，否则回退 `host.auth.save` |
 | `CPA_GROK_OUTBOUND_PROXY` | 未设置 | 批量重签 / 自动测活出站代理（auth `proxy_url` > 设置页 `outbound_proxy_url` > 本变量 > HTTPS_PROXY） |
 
-**已移除 / 忽略（v0.7.0）**：`watch_*` / `anomaly_*` 复测、`watch_priority` / `anomaly_priority` / `dead_priority` / `default_restore_priority` 作为主策略字段、`soft_demotion_*`、`hard_debt_threshold`、`half_open_*`、`cooldown_restore_*`、`/accounts/demote`、`/accounts/restore-priority`（JSON 旧字段可读可忽略；设置页已换为 `priority_*`）。
+**已移除 / 忽略（v0.7.0）**：`watch_reprobe_*` / `anomaly_*` 复测、`anomaly_priority` / `dead_priority` / `default_restore_priority` 作为主策略字段、`soft_demotion_*`、`hard_debt_threshold`、`half_open_*`、`cooldown_restore_*`、`/accounts/demote`、`/accounts/restore-priority`（JSON 旧字段可读可忽略；设置页已换为 `priority_*`）。v0.8.0 的【观察】是 `probe_status=watch` + `priority_watch`，与旧 demotion class watch 不同；旧 `watch_priority` 可映射到 `priority_watch`。
 
 设置页还可改：自动刷新、每日清零、**Free 用户日限额（默认 2000000）**、**出站代理** 等，热生效。  
 浏览器本地（不写插件 state）：**外观 / 主题** = 跟随 CPA / 暗色 / 亮色。  
 `CPA_GROK_MANAGEMENT_*` 变更后需重启插件进程。
 
 ## Changelog
+
+### v0.8.0
+
+- **存活新增【观察】**：`probe_status=watch`，UI「观察」，默认 `priority_watch=-10`
+- **硬性语义**：观察**仅**由积分 debt ≥ 阈值触发；`ClassifyProbeHTTP` / `ApplyProbeResult` **永不**写 watch
+- **积分达限路径**：清零 debt → **先** `ApplyAliveStatus(watch)` → **再** 入队自动测活（`source=auto`）
+- **成功回血**：任意非正常（含观察）→ 正常 + `priority_live` + 清 debt
+- **死号冻结**：保持现有逻辑，不因积分再触发观察/测活
+- **设置 / UI**：`priority_watch`、筛选/标签/颜色/排序；刷新优先级映射 watch → `priority_watch`
 
 ### v0.7.2
 
@@ -380,15 +392,15 @@ checksums.txt
 一键打包（本机有 `aarch64-linux-gnu-gcc` 时会同时打 arm64）：
 
 ```bash
-./scripts/package_release.sh 0.7.2
+./scripts/package_release.sh 0.8.0
 # 生成例如：
-#   dist/cpa-grok-panel_0.7.2_linux_amd64.zip
-#   dist/cpa-grok-panel_0.7.2_linux_arm64.zip
+#   dist/cpa-grok-panel_0.8.0_linux_amd64.zip
+#   dist/cpa-grok-panel_0.8.0_linux_arm64.zip
 #   dist/checksums.txt
 
-gh release upload v0.7.2 \
-  dist/cpa-grok-panel_0.7.2_linux_amd64.zip \
-  dist/cpa-grok-panel_0.7.2_linux_arm64.zip \
+gh release upload v0.8.0 \
+  dist/cpa-grok-panel_0.8.0_linux_amd64.zip \
+  dist/cpa-grok-panel_0.8.0_linux_arm64.zip \
   dist/checksums.txt \
   --clobber
 ```
@@ -399,4 +411,4 @@ gh release upload v0.7.2 \
 - 评审与探测：[docs/reviews/](docs/reviews/)
 - 发行版：[Releases](https://github.com/magicvr/cpa-grok-panel/releases)
 
-README 以当前可安装版本 **v0.7.2** 为准。
+README 以当前可安装版本 **v0.8.0** 为准。

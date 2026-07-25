@@ -32,9 +32,11 @@ type HostRequestBaseline struct {
 	BoundPeriodStartedAt time.Time `json:"bound_period_started_at"`
 }
 
-// Probe status values (persisted lowercase). UI: 正常/无效/死号/限流/未知/异常.
+// Probe status values (persisted lowercase). UI: 正常/观察/无效/死号/限流/未知/异常.
+// watch is debt-threshold only — never produced by ClassifyProbeHTTP / probe HTTP results.
 const (
 	ProbeStatusLive      = "live"
+	ProbeStatusWatch     = "watch"
 	ProbeStatusInvalid   = "invalid"
 	ProbeStatusDead      = "dead"
 	ProbeStatusThrottled = "throttled"
@@ -54,7 +56,7 @@ type QuotaSnapshot struct {
 	FetchedAt time.Time `json:"fetched_at,omitempty"`
 	Error     string    `json:"error,omitempty"`
 	// 测活结果（存活列）；与套餐字段独立，批量刷新套餐不得清掉。
-	// probe_status: live | invalid | dead | throttled | error | unknown（空=未知/未测）
+	// probe_status: live | watch | invalid | dead | throttled | error | unknown（空=未知/未测）
 	ProbeStatus string    `json:"probe_status,omitempty"`
 	ProbeHTTP   int       `json:"probe_http,omitempty"`
 	ProbeAt     time.Time `json:"probe_at,omitempty"`
@@ -146,7 +148,7 @@ func IsActiveDemotionClass(class string) bool {
 func NormalizeProbeStatus(status string, httpStatus int) string {
 	s := strings.ToLower(strings.TrimSpace(status))
 	switch s {
-	case ProbeStatusLive, ProbeStatusInvalid, ProbeStatusDead, ProbeStatusThrottled, ProbeStatusError, ProbeStatusUnknown:
+	case ProbeStatusLive, ProbeStatusWatch, ProbeStatusInvalid, ProbeStatusDead, ProbeStatusThrottled, ProbeStatusError, ProbeStatusUnknown:
 		return s
 	case ProbeStatusExceed, "failure":
 		return ProbeStatusInvalid
@@ -169,7 +171,8 @@ func NormalizeProbeStatus(status string, httpStatus int) string {
 	return s
 }
 
-// ClassifyProbeHTTP maps HTTP codes to probe_status (v0.7.0).
+// ClassifyProbeHTTP maps HTTP codes to probe_status (v0.7.0+).
+// Never returns watch — observation is debt-threshold only.
 func ClassifyProbeHTTP(httpStatus int) string {
 	switch {
 	case httpStatus >= 200 && httpStatus < 300:

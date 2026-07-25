@@ -51,16 +51,16 @@ func TestRouterPanelPath(t *testing.T) {
 		t.Fatalf("not html panel: %s", string(resp.Body)[:80])
 	}
 	for _, marker := range []string{
-		"v0.7.2", "account_file_filter", "cpa_management_bearer", "data-1p-ignore",
-		"测活积分阈值", "debt_probe_threshold", "priority_live", "priority_invalid", "priority_dead",
-		"priority_throttled", "priority_unknown", "priority_error", "priority-live", "priority-unknown",
+		"v0.8.0", "account_file_filter", "cpa_management_bearer", "data-1p-ignore",
+		"测活积分阈值", "debt_probe_threshold", "priority_live", "priority_watch", "priority_invalid", "priority_dead",
+		"priority_throttled", "priority_unknown", "priority_error", "priority-live", "priority-watch", "priority-unknown",
 		"data-sort=\"bot\"", "id=\"bot-filter\"", "matchesBot", "id=\"plan-filter\"", "matchesPlan",
 		"id=\"alive-filter\"", "matchesAlive", "批量刷新套餐", "data-batch-action=\"refresh-plan\"", "performBatchRefreshPlans",
 		"批量测活", "data-batch-action=\"probe\"", "performBatchProbe", "probeLiveForItem", "XAI_PROBE_URL",
 		"/v1/responses", "max_output_tokens", "classifyProbeStatus", "Reply with exactly OK",
 		"x-authenticateresponse", "x-grok-client-identifier", "api-call", "禁止直连", "payload.data",
 		"CLIProxyAPI", "空 body", "存活", "data-sort=\"alive\"", "alive-badge", "aliveCell", "probe_status",
-		"aliveLabel", "正常", "无效", "死号", "限流", "异常", "未知", "批量重签", "data-batch-action=\"resign\"",
+		"aliveLabel", "正常", "观察", "无效", "死号", "限流", "异常", "未知", "批量重签", "data-batch-action=\"resign\"",
 		"/accounts/resign", "performBatchResign", "clearDiagnostic", "/accounts/clear-diagnostic", ">诊断<",
 		"bot_flag_known", "首页", "末页", "跳转", "page-input", "清除选中", "全部选中", "select-filtered",
 		"apply-probe", "/accounts/apply-probe", "source:'manual'", "normalizeProbeStatus", ">风控<",
@@ -71,7 +71,7 @@ func TestRouterPanelPath(t *testing.T) {
 		"id=\"alive-summary\"", "isDemotedEffective", "matchesAliveFilter",
 		"data-batch-action=\"refresh-priority\"", "刷新优先级", "performBatchRefreshPriority", "/accounts/sync-priority",
 		"syncPriorityForItem", "performRowResign", "performRowProbe", "data-action=\"probe\"", ">测活<", ">启用<",
-		"priority_unknown:-10", "默认 -10",
+		"priority_unknown:-10", "默认 -10", "priority_watch:-10", "观察 priority", "option value=\"watch\"",
 		"runConcurrent(targets,batchConcurrency()", "成功 ${succeeded} · 失败 ${failed}",
 	} {
 		if !strings.Contains(body, marker) {
@@ -235,7 +235,7 @@ func TestRouterUpdateSettingsThenGet(t *testing.T) {
 		t.Fatal(err)
 	}
 	router := management.NewRouter(application.NewAccountsService(fakeLister{}, store, time.Now, defaults), store, defaults)
-	body := []byte(`{"auto_refresh_enabled":false,"auto_refresh_interval_seconds":12,"batch_operation_concurrency":17,"daily_usage_reset_enabled":true,"daily_usage_reset_time":"03:45","attributed_failure_threshold":7,"count_status_429":true,"count_status_5xx":true,"debt_probe_threshold":3.5,"debt_fail_401":2.5,"debt_fail_429":0.75,"debt_success_decay":1.25,"priority_live":12,"priority_invalid":-20,"priority_dead":-250,"priority_throttled":-60,"priority_unknown":15,"priority_error":-55}`)
+	body := []byte(`{"auto_refresh_enabled":false,"auto_refresh_interval_seconds":12,"batch_operation_concurrency":17,"daily_usage_reset_enabled":true,"daily_usage_reset_time":"03:45","attributed_failure_threshold":7,"count_status_429":true,"count_status_5xx":true,"debt_probe_threshold":3.5,"debt_fail_401":2.5,"debt_fail_429":0.75,"debt_success_decay":1.25,"priority_live":12,"priority_watch":-12,"priority_invalid":-20,"priority_dead":-250,"priority_throttled":-60,"priority_unknown":15,"priority_error":-55}`)
 	response := router.Handle(management.Request{Method: "PUT", Path: "/v0/management/cpa-grok-panel/api/v1/settings", Body: body})
 	if response.StatusCode != 200 {
 		t.Fatalf("status=%d body=%s", response.StatusCode, response.Body)
@@ -252,7 +252,7 @@ func TestRouterUpdateSettingsThenGet(t *testing.T) {
 	if err := json.Unmarshal(response.Body, &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.AutoRefreshEnabled || got.AutoRefreshIntervalSeconds != 12 || got.BatchOperationConcurrency != 17 || !got.DailyUsageResetEnabled || got.DailyUsageResetTime != "03:45" || got.AttributedFailureThreshold != 7 || !got.CountStatus429 || !got.CountStatus5XX || got.DebtProbeThreshold != 3.5 || got.DebtFail401 != 2.5 || got.DebtFail429 != 0.75 || got.DebtSuccessDecay != 1.25 || got.PriorityLive != 12 || got.PriorityInvalid != -20 || got.PriorityDead != -250 || got.PriorityThrottled != -60 || got.PriorityUnknown != 15 || got.PriorityError != -55 {
+	if got.AutoRefreshEnabled || got.AutoRefreshIntervalSeconds != 12 || got.BatchOperationConcurrency != 17 || !got.DailyUsageResetEnabled || got.DailyUsageResetTime != "03:45" || got.AttributedFailureThreshold != 7 || !got.CountStatus429 || !got.CountStatus5XX || got.DebtProbeThreshold != 3.5 || got.DebtFail401 != 2.5 || got.DebtFail429 != 0.75 || got.DebtSuccessDecay != 1.25 || got.PriorityLive != 12 || got.PriorityWatch != -12 || got.PriorityInvalid != -20 || got.PriorityDead != -250 || got.PriorityThrottled != -60 || got.PriorityUnknown != 15 || got.PriorityError != -55 {
 		t.Fatalf("settings=%+v", got.Settings)
 	}
 	if got.Revision != defaults.Revision+1 || got.Source != "state" {
@@ -311,7 +311,7 @@ func TestDefaultAutoRefreshSettings(t *testing.T) {
 	if settings.DebtProbeThreshold != 2 {
 		t.Fatalf("debt_probe_threshold=%v", settings.DebtProbeThreshold)
 	}
-	if settings.PriorityLive != 0 || settings.PriorityInvalid != -50 || settings.PriorityDead != -100 ||
+	if settings.PriorityLive != 0 || settings.PriorityWatch != -10 || settings.PriorityInvalid != -50 || settings.PriorityDead != -100 ||
 		settings.PriorityThrottled != -50 || settings.PriorityUnknown != -10 || settings.PriorityError != -50 {
 		t.Fatalf("priority_* defaults=%+v", settings)
 	}
