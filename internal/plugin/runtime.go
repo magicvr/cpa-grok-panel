@@ -135,6 +135,7 @@ func (runtime *Runtime) ensureReady(dataDir string) error {
 	runtime.probeWorker = probeWorker
 	runtime.usageResetWorker = usageResetWorker
 	usage := application.NewUsageServiceWithDemotion(store, time.Now, settings, worker)
+	usage.SetWatchApplier(accounts)
 	usage.SetProbeEnqueuer(probeWorker)
 	runtime.usage = usage
 	runtime.router = management.NewRouter(accounts, store, settings)

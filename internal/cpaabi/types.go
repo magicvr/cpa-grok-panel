@@ -2,7 +2,7 @@ package cpaabi
 
 const (
 	PluginID      = "cpa-grok-panel"
-	PluginVersion = "0.7.2"
+	PluginVersion = "0.8.0"
 	ABIVersion    = 1
 )
 

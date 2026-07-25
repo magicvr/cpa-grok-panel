@@ -37,11 +37,83 @@ func TestDebtThresholdRequestsAutoProbe(t *testing.T) {
 		t.Fatalf("debt=%v", store.View().Accounts["idx-state-machine"].Failure.DebtScore)
 	}
 	result := handleUsage(t, usage, usageEvent("soft-2", now.Add(time.Minute), "failure", 401))
-	if !result.ProbeRequested || result.DemotionRequested {
-		t.Fatalf("second failure should request probe only: %+v", result)
+	if !result.ProbeRequested || !result.WatchRequested || result.DemotionRequested {
+		t.Fatalf("second failure should request watch+probe: %+v", result)
 	}
-	if store.View().Accounts["idx-state-machine"].Failure.DebtScore != 0 {
-		t.Fatalf("debt should be zeroed: %v", store.View().Accounts["idx-state-machine"].Failure.DebtScore)
+	state := store.View().Accounts["idx-state-machine"]
+	if state.Failure.DebtScore != 0 {
+		t.Fatalf("debt should be zeroed: %v", state.Failure.DebtScore)
+	}
+	if state.Quota.ProbeStatus != domain.ProbeStatusWatch {
+		t.Fatalf("probe_status=%q want watch", state.Quota.ProbeStatus)
+	}
+}
+
+func TestApplyProbeResultNeverWritesWatch(t *testing.T) {
+	now := time.Date(2026, 7, 20, 12, 0, 0, 0, time.UTC)
+	_, host, _, accounts, settings := newStateMachineServices(now)
+	view, err := accounts.ApplyProbeResult("idx-state-machine", application.ProbeResult{Status: "watch", HTTPStatus: 0}, domain.ProbeSourceAuto)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.Quota.ProbeStatus == domain.ProbeStatusWatch {
+		t.Fatalf("ApplyProbeResult must not write watch: %+v", view.Quota)
+	}
+	if view.Quota.ProbeStatus != domain.ProbeStatusError {
+		t.Fatalf("status=%s want error", view.Quota.ProbeStatus)
+	}
+	view, err = accounts.ApplyProbeResult("idx-state-machine", application.ProbeResult{Status: "watch", HTTPStatus: 401}, domain.ProbeSourceManual)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.Quota.ProbeStatus != domain.ProbeStatusInvalid || host.files[0].Priority != settings.PriorityInvalid {
+		t.Fatalf("watch+401 should classify as invalid: status=%s prio=%d", view.Quota.ProbeStatus, host.files[0].Priority)
+	}
+}
+
+func TestApplyAliveStatusWatchBindsPriorityWatch(t *testing.T) {
+	now := time.Date(2026, 7, 20, 12, 0, 0, 0, time.UTC)
+	_, host, _, accounts, settings := newStateMachineServices(now)
+	view, err := accounts.ApplyAliveStatus("idx-state-machine", domain.ProbeStatusWatch, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.Quota.ProbeStatus != domain.ProbeStatusWatch {
+		t.Fatalf("status=%s", view.Quota.ProbeStatus)
+	}
+	if host.files[0].Priority != settings.PriorityWatch {
+		t.Fatalf("priority=%d want %d", host.files[0].Priority, settings.PriorityWatch)
+	}
+	if settings.PriorityWatch != -10 {
+		t.Fatalf("PriorityWatch default=%d want -10", settings.PriorityWatch)
+	}
+}
+
+func TestSuccessHealsWatchToLive(t *testing.T) {
+	now := time.Date(2026, 7, 20, 12, 0, 0, 0, time.UTC)
+	store, host, usage, accounts, settings := newStateMachineServices(now)
+	if _, err := accounts.ApplyAliveStatus("idx-state-machine", domain.ProbeStatusWatch, false); err != nil {
+		t.Fatal(err)
+	}
+	if host.files[0].Priority != settings.PriorityWatch {
+		t.Fatalf("priority=%d", host.files[0].Priority)
+	}
+	result := handleUsage(t, usage, usageEvent("ok-watch", now.Add(time.Minute), "success", 0))
+	if !result.PriorityRequested {
+		t.Fatalf("success should heal watch: %+v", result)
+	}
+	if err := accounts.ApplyRequestedDemotion("idx-state-machine", settings.PriorityLive); err != nil {
+		t.Fatal(err)
+	}
+	state := store.View().Accounts["idx-state-machine"]
+	if host.files[0].Priority != settings.PriorityLive {
+		t.Fatalf("priority=%d want %d", host.files[0].Priority, settings.PriorityLive)
+	}
+	if state.Quota.ProbeStatus != domain.ProbeStatusLive {
+		t.Fatalf("probe should be live: %s", state.Quota.ProbeStatus)
+	}
+	if state.Failure.DebtScore != 0 {
+		t.Fatalf("debt should clear: %v", state.Failure.DebtScore)
 	}
 }
 

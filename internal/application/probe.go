@@ -24,13 +24,14 @@ const (
 
 // ProbeResult is the outcome of a live check (manual panel or auto Go path).
 type ProbeResult struct {
-	Status     string // live | invalid | dead | throttled | error
+	Status     string // live | invalid | dead | throttled | error (never watch)
 	HTTPStatus int
 	Error      string
 }
 
 // ApplyProbeResult updates quota.probe_* and always ApplyAliveStatus (priority bind).
 // No "manual live does not change priority" exception (v0.7.0).
+// Probe outcomes never write watch — observation is debt-threshold only (v0.8.0).
 func (service *AccountsService) ApplyProbeResult(authIndex string, result ProbeResult, source string) (domain.AccountView, error) {
 	service.write.Lock()
 	defer service.write.Unlock()
@@ -51,6 +52,17 @@ func (service *AccountsService) ApplyProbeResult(authIndex string, result ProbeR
 	if status == domain.ProbeStatusUnknown {
 		// explicit unknown from caller → clear path uses ApplyAliveStatus separately
 		status = domain.ProbeStatusError
+	}
+	// Hard guard: probe HTTP / ApplyProbeResult must never land on watch.
+	if status == domain.ProbeStatusWatch {
+		if result.HTTPStatus > 0 {
+			status = domain.ClassifyProbeHTTP(result.HTTPStatus)
+		} else {
+			status = domain.ProbeStatusError
+		}
+		if status == domain.ProbeStatusWatch || status == "" {
+			status = domain.ProbeStatusError
+		}
 	}
 
 	now := service.now().UTC()

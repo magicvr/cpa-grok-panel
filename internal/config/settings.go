@@ -1,13 +1,13 @@
 package config
 
 type Settings struct {
-	Revision                   int               `json:"revision"`
-	AutoRefreshEnabled         bool              `json:"auto_refresh_enabled"`
-	AutoRefreshIntervalSeconds int               `json:"auto_refresh_interval_seconds"`
-	DailyUsageResetEnabled     bool              `json:"daily_usage_reset_enabled"`
-	DailyUsageResetTime        string            `json:"daily_usage_reset_time"`
-	OperationConcurrency       int               `json:"operation_concurrency"`
-	BatchOperationConcurrency  int               `json:"batch_operation_concurrency"`
+	Revision                   int    `json:"revision"`
+	AutoRefreshEnabled         bool   `json:"auto_refresh_enabled"`
+	AutoRefreshIntervalSeconds int    `json:"auto_refresh_interval_seconds"`
+	DailyUsageResetEnabled     bool   `json:"daily_usage_reset_enabled"`
+	DailyUsageResetTime        string `json:"daily_usage_reset_time"`
+	OperationConcurrency       int    `json:"operation_concurrency"`
+	BatchOperationConcurrency  int    `json:"batch_operation_concurrency"`
 	// AttributedFailureThreshold is retained for JSON/env compatibility; v0.7.0 no longer
 	// uses consecutive-failure as a probe trigger (debt threshold only).
 	AttributedFailureThreshold int   `json:"attributed_failure_threshold"`
@@ -23,6 +23,7 @@ type Settings struct {
 
 	// Priority bound to each alive/probe status (written on status change).
 	PriorityLive      int `json:"priority_live"`
+	PriorityWatch     int `json:"priority_watch"`
 	PriorityInvalid   int `json:"priority_invalid"`
 	PriorityDead      int `json:"priority_dead"`
 	PriorityThrottled int `json:"priority_throttled"`
@@ -31,21 +32,22 @@ type Settings struct {
 
 	// Legacy fields (pre-v0.7.0): still unmarshaled from JSON; ignored by policy except
 	// NormalizeSettings migration into priority_* when new fields are zero.
-	WatchPriority          int     `json:"watch_priority,omitempty"`
-	AnomalyPriority        int     `json:"anomaly_priority,omitempty"`
-	DeadPriority           int     `json:"dead_priority,omitempty"`
-	DefaultRestorePriority int     `json:"default_restore_priority,omitempty"`
-	WatchReprobeMinutes    int     `json:"watch_reprobe_minutes,omitempty"`
-	AnomalyReprobeHours    int     `json:"anomaly_reprobe_hours,omitempty"`
-	SoftDemotionEnabled    bool    `json:"soft_demotion_enabled,omitempty"`
-	SoftDemotionPriority   int     `json:"soft_demotion_priority,omitempty"`
-	SoftDebtThreshold      float64 `json:"soft_debt_threshold,omitempty"`
-	HardDebtThreshold      float64 `json:"hard_debt_threshold,omitempty"`
-	DemotionPriority       int     `json:"demotion_priority,omitempty"`
+	// watch_priority historically mirrored soft demotion; v0.8.0 maps into priority_watch when needed.
+	WatchPriority            int     `json:"watch_priority,omitempty"`
+	AnomalyPriority          int     `json:"anomaly_priority,omitempty"`
+	DeadPriority             int     `json:"dead_priority,omitempty"`
+	DefaultRestorePriority   int     `json:"default_restore_priority,omitempty"`
+	WatchReprobeMinutes      int     `json:"watch_reprobe_minutes,omitempty"`
+	AnomalyReprobeHours      int     `json:"anomaly_reprobe_hours,omitempty"`
+	SoftDemotionEnabled      bool    `json:"soft_demotion_enabled,omitempty"`
+	SoftDemotionPriority     int     `json:"soft_demotion_priority,omitempty"`
+	SoftDebtThreshold        float64 `json:"soft_debt_threshold,omitempty"`
+	HardDebtThreshold        float64 `json:"hard_debt_threshold,omitempty"`
+	DemotionPriority         int     `json:"demotion_priority,omitempty"`
 	CooldownRestoreEnabled   bool    `json:"cooldown_restore_enabled,omitempty"`
 	CooldownRestoreSkipBots  bool    `json:"cooldown_restore_skip_bots,omitempty"`
-	HalfOpenEnabled        bool    `json:"half_open_enabled,omitempty"`
-	HalfOpenSuccessThreshold int   `json:"half_open_success_threshold,omitempty"`
+	HalfOpenEnabled          bool    `json:"half_open_enabled,omitempty"`
+	HalfOpenSuccessThreshold int     `json:"half_open_success_threshold,omitempty"`
 
 	ProtectionLevel         string            `json:"protection_level"`
 	DefaultTokenCapacity    uint64            `json:"default_token_capacity"`

@@ -89,6 +89,7 @@ func TestProjectAccountIsDemotedFromProbeStatus(t *testing.T) {
 		{name: "empty unknown", status: "", isDemoted: false},
 		{name: "unknown", status: domain.ProbeStatusUnknown, isDemoted: false},
 		{name: "live", status: domain.ProbeStatusLive, isDemoted: false},
+		{name: "watch", status: domain.ProbeStatusWatch, isDemoted: true},
 		{name: "invalid", status: domain.ProbeStatusInvalid, isDemoted: true},
 		{name: "dead", status: domain.ProbeStatusDead, isDemoted: true},
 		{name: "throttled", status: domain.ProbeStatusThrottled, isDemoted: true},
@@ -216,5 +217,16 @@ func TestNeedsHostRequestBaselineBind(t *testing.T) {
 	state.Usage.PeriodStartedAt = period.Add(time.Hour)
 	if !domain.NeedsHostRequestBaselineBind(state) {
 		t.Fatal("period mismatch needs rebind")
+	}
+}
+
+func TestClassifyProbeHTTPNeverWatch(t *testing.T) {
+	for _, code := range []int{0, 200, 401, 403, 429, 500, 502} {
+		if got := domain.ClassifyProbeHTTP(code); got == domain.ProbeStatusWatch {
+			t.Fatalf("ClassifyProbeHTTP(%d)=watch", code)
+		}
+	}
+	if got := domain.NormalizeProbeStatus(domain.ProbeStatusWatch, 0); got != domain.ProbeStatusWatch {
+		t.Fatalf("NormalizeProbeStatus(watch)=%q", got)
 	}
 }
