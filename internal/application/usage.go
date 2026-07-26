@@ -136,9 +136,16 @@ func (service *UsageService) Handle(event domain.UsageEvent) (UsageResult, error
 	if err == nil && result.PriorityRequested && service.priority != nil {
 		service.priority.Enqueue(event.AuthIndex)
 	}
-	// v0.8.0: debt threshold → ApplyAliveStatus(watch) first, then enqueue auto probe.
+	// v0.8.2: debt threshold → watch + auto probe run async on the probe worker
+	// so usage.handle never blocks on host priority writes (which can take up
+	// to operation_timeout_seconds through the Management fields API).
+	probeHandled := false
 	if err == nil && result.WatchRequested {
-		if service.watch != nil {
+		if enqueuer, ok := service.probes.(watchProbeEnqueuer); ok {
+			enqueuer.EnqueueWatchProbe(event.AuthIndex)
+			probeHandled = true
+		} else if service.watch != nil {
+			// Legacy synchronous path for enqueuers without watch support.
 			_, _ = service.watch.ApplyAliveStatus(event.AuthIndex, domain.ProbeStatusWatch, false)
 		} else if service.store != nil {
 			// Fallback when no applier wired (unit tests): persist watch status only.
@@ -153,10 +160,16 @@ func (service *UsageService) Handle(event domain.UsageEvent) (UsageResult, error
 			})
 		}
 	}
-	if err == nil && result.ProbeRequested && service.probes != nil {
+	if err == nil && result.ProbeRequested && !probeHandled && service.probes != nil {
 		service.probes.EnqueueProbe(event.AuthIndex)
 	}
 	return result, err
+}
+
+// watchProbeEnqueuer schedules the debt-triggered watch write together with
+// the auto probe on a worker goroutine. Implemented by ProbeWorker.
+type watchProbeEnqueuer interface {
+	EnqueueWatchProbe(authIndex string)
 }
 
 // applyFailurePolicy implements debt → watch + auto-probe and success alive heal.

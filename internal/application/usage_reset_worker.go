@@ -82,6 +82,10 @@ func (worker *UsageResetWorker) RunOnce() (bool, error) {
 			// (display restarts near zero even when host lifetime counters remain large).
 			account.HostRequestBaseline = nil
 			account.Failure.ConsecutiveAttributedFailures = 0
+			// Debt is the sole watch/probe trigger since v0.8: carrying a stale
+			// fraction across days would let a single failure cross the
+			// threshold. Daily reset starts scoring fresh, like the counters.
+			account.Failure.DebtScore = 0
 			snapshot.Accounts[authIndex] = account
 		}
 		snapshot.StatisticsStartedAt = resetAt

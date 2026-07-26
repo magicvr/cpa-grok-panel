@@ -209,15 +209,30 @@ func (router *Router) Handle(request Request) cpaabi.ManagementResponse {
 		if body.Quota.FetchedAt.IsZero() {
 			body.Quota.FetchedAt = time.Now().UTC()
 		}
+		var savedQuota domain.QuotaSnapshot
 		if err := router.store.Update(func(snapshot *stateinfra.Snapshot) error {
 			state := snapshot.Accounts[body.AuthIndex]
-			state.Quota = body.Quota
+			incoming := body.Quota
+			// Plan refresh must not revert a concurrent (auto) probe: the panel
+			// echoes probe_* from its possibly stale client copy. Keep the
+			// server-side probe fields when the request carries none, or when
+			// the server's probe result is newer than the one echoed back.
+			clientHasProbe := incoming.ProbeStatus != "" || incoming.ProbeHTTP != 0 || incoming.ProbeError != "" || !incoming.ProbeAt.IsZero()
+			serverNewer := !state.Quota.ProbeAt.IsZero() && state.Quota.ProbeAt.After(incoming.ProbeAt)
+			if !clientHasProbe || serverNewer {
+				incoming.ProbeStatus = state.Quota.ProbeStatus
+				incoming.ProbeHTTP = state.Quota.ProbeHTTP
+				incoming.ProbeAt = state.Quota.ProbeAt
+				incoming.ProbeError = state.Quota.ProbeError
+			}
+			state.Quota = incoming
+			savedQuota = incoming
 			snapshot.Accounts[body.AuthIndex] = state
 			return nil
 		}); err != nil {
 			return apiError(503, "state_write_failed", "保存套餐/额度快照失败: "+err.Error(), true)
 		}
-		return jsonResponse(200, map[string]any{"saved": true, "quota": body.Quota})
+		return jsonResponse(200, map[string]any{"saved": true, "quota": savedQuota})
 	case method == "POST" && matchesPath(path, "/accounts/apply-probe"):
 		var body applyProbeRequest
 		if err := decodeStrictBody(request.Body, &body); err != nil {
@@ -379,6 +394,20 @@ func (router *Router) updateSettings(update settingsUpdateRequest) (application.
 	} {
 		if value != nil && (*value < minPriority || *value > maxPriority) {
 			return application.Settings{}, fmt.Errorf("%s 必须在 %d..%d 范围内", name, minPriority, maxPriority)
+		}
+	}
+	// NormalizeSettings treats 0 as "unset" for every non-live priority and
+	// silently backfills defaults; reject explicit 0 loudly instead.
+	for name, value := range map[string]*int{
+		"priority_watch": update.PriorityWatch, "priority_invalid": update.PriorityInvalid,
+		"priority_dead": update.PriorityDead, "priority_throttled": update.PriorityThrottled,
+		"priority_unknown": update.PriorityUnknown, "priority_error": update.PriorityError,
+		"watch_priority": update.WatchPriority, "anomaly_priority": update.AnomalyPriority,
+		"dead_priority": update.DeadPriority,
+		"soft_demotion_priority": update.SoftDemotionPriority, "demotion_priority": update.DemotionPriority,
+	} {
+		if value != nil && *value == 0 {
+			return application.Settings{}, fmt.Errorf("%s 暂不支持设为 0（内部以 0 表示未设置，会被默认值覆盖）；仅 priority_live 可为 0", name)
 		}
 	}
 	if update.FreeUserDailyTokenLimit != nil && *update.FreeUserDailyTokenLimit < 1 {
