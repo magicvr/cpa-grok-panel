@@ -963,49 +963,6 @@ func TestCooldownRestoreLadderIncrementsAndAutomaticRestorePreservesIt(t *testin
 	}
 }
 
-func TestCooldownRestoreSkipsExplicitBotButManualRestoreStillWorks(t *testing.T) {
-	t.Skip("v0.7.0: demote/restore path removed or rewritten elsewhere")
-	t.Skip("v0.6.0: cooldown restore replaced by scheduled re-probe")
-	now := time.Date(2026, 7, 16, 12, 0, 0, 0, time.UTC)
-	triggeredAt := now.Add(-6 * time.Hour)
-	baseline, target := 10, -100
-	store := stateinfra.OpenMemory(now)
-	if err := store.Update(func(snapshot *stateinfra.Snapshot) error {
-		snapshot.Accounts["idx-bot"] = domain.AccountState{
-			ExactFileName: "xai-bot.json",
-			Failure:       domain.FailureState{ConsecutiveAttributedFailures: 3, LastFailureCode: "http_403"},
-			Demotion: domain.DemotionState{
-				State: "applied", BaselinePriority: &baseline, TargetPriority: &target,
-				TriggeredAt: &triggeredAt, RestoreCooldownHours: 6,
-			},
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	host := &accountHost{
-		files: []domain.AuthFile{xaiFile("idx-bot", "xai-bot.json", target)},
-		documents: map[string]cpaabi.AuthDocument{"idx-bot": {
-			"priority": target, "disabled": false,
-			"access_token": testJWT(t, map[string]any{"bot_flag_source": 1}),
-		}},
-	}
-	// Default CooldownRestoreSkipBots=true: worker must not auto-restore bots.
-	service := application.NewAccountsService(host, store, func() time.Time { return now })
-
-	application.NewCooldownRestoreWorker(service, store).ProcessOnce()
-	if host.files[0].Priority != target {
-		t.Fatalf("worker restored explicit bot priority=%d", host.files[0].Priority)
-	}
-	if _, err := service.RestorePriority("idx-bot", "xai-bot.json"); err != nil {
-		t.Fatal(err)
-	}
-	state := store.View().Accounts["idx-bot"]
-	if host.files[0].Priority != baseline || state.Demotion.State != "restored" || state.Demotion.RestoreCooldownHours != 0 || state.Failure != (domain.FailureState{}) {
-		t.Fatalf("manual restore priority=%d state=%+v", host.files[0].Priority, state)
-	}
-}
-
 func TestCooldownRestoreAutoRestoresBotWhenSkipBotsDisabled(t *testing.T) {
 	t.Skip("v0.7.0: demote/restore path removed or rewritten elsewhere")
 	t.Skip("v0.6.0: cooldown restore replaced by scheduled re-probe")
@@ -1112,6 +1069,7 @@ type accountHost struct {
 	files              []domain.AuthFile
 	documents          map[string]cpaabi.AuthDocument
 	getErrors          map[string]error
+	saveError          error
 	savedName          string
 	savedDocument      cpaabi.AuthDocument
 	ignorePrioritySave bool
@@ -1171,6 +1129,9 @@ func testJWT(t *testing.T, payload map[string]any) string {
 }
 
 func (host *accountHost) SaveAuthFile(name string, document cpaabi.AuthDocument) error {
+	if host.saveError != nil {
+		return host.saveError
+	}
 	host.savedName = name
 	host.savedDocument = cloneDocument(document)
 	for index := range host.files {
