@@ -3,7 +3,7 @@ package cpaabi
 import "testing"
 
 func TestPluginRegistrationVersion(t *testing.T) {
-	const want = "0.8.0"
+	const want = "0.8.1"
 	if PluginVersion != want {
 		t.Fatalf("PluginVersion=%q want=%q", PluginVersion, want)
 	}

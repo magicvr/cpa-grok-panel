@@ -51,7 +51,7 @@ func TestRouterPanelPath(t *testing.T) {
 		t.Fatalf("not html panel: %s", string(resp.Body)[:80])
 	}
 	for _, marker := range []string{
-		"v0.8.0", "account_file_filter", "cpa_management_bearer", "data-1p-ignore",
+		"v0.8.1", "account_file_filter", "cpa_management_bearer", "data-1p-ignore",
 		"测活积分阈值", "debt_probe_threshold", "priority_live", "priority_watch", "priority_invalid", "priority_dead",
 		"priority_throttled", "priority_unknown", "priority_error", "priority-live", "priority-watch", "priority-unknown",
 		"data-sort=\"bot\"", "id=\"bot-filter\"", "matchesBot", "id=\"plan-filter\"", "matchesPlan",

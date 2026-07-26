@@ -380,9 +380,16 @@ func ParseUsageEvent(data []byte) (domain.UsageEvent, error) {
 			event.StatusCode, _ = strconv.Atoi(match[1])
 		}
 	}
+	cancelled := false
+	switch strings.ToLower(strings.TrimSpace(event.Outcome)) {
+	case "cancelled", "canceled":
+		cancelled = true
+	}
 	if failed || event.StatusCode >= 400 || strings.TrimSpace(failureBody) != "" {
 		event.Outcome = "failure"
-	} else if failedPresent {
+	} else if failedPresent && !cancelled {
+		// failed=false must not overwrite an explicit cancelled outcome:
+		// cancelled events neither decay debt nor count as success heals.
 		event.Outcome = "success"
 	}
 	return event, nil
