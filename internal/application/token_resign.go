@@ -218,7 +218,7 @@ func isTimeoutError(err error) bool {
 // Locking: short write locks around resolve/get and save only. The HTTP call
 // runs outside the lock so batch concurrent resign is not serialized on network I/O.
 func (service *AccountsService) Resign(authIndex, exactFileName string) (domain.AccountView, error) {
-	refreshToken, clientID, previousAccess, refresher, err := service.prepareResign(authIndex, exactFileName)
+	refreshToken, clientID, refresher, err := service.prepareResign(authIndex, exactFileName)
 	if err != nil {
 		return domain.AccountView{}, err
 	}
@@ -234,23 +234,23 @@ func (service *AccountsService) Resign(authIndex, exactFileName string) (domain.
 		return domain.AccountView{}, mapTokenRequestError(err)
 	}
 
-	return service.commitResign(authIndex, exactFileName, previousAccess, tokens)
+	return service.commitResign(authIndex, exactFileName, tokens)
 }
 
-func (service *AccountsService) prepareResign(authIndex, exactFileName string) (refreshToken, clientID, previousAccess string, refresher TokenRefresher, err error) {
+func (service *AccountsService) prepareResign(authIndex, exactFileName string) (refreshToken, clientID string, refresher TokenRefresher, err error) {
 	service.write.Lock()
 	defer service.write.Unlock()
 
 	if _, err := service.resolveExact(authIndex, exactFileName); err != nil {
-		return "", "", "", nil, err
+		return "", "", nil, err
 	}
 	document, err := service.host.GetAuthFile(authIndex)
 	if err != nil {
-		return "", "", "", nil, hostError("auth_get_failed", err)
+		return "", "", nil, hostError("auth_get_failed", err)
 	}
 	refreshToken = extractTokenField(document, "refresh_token")
 	if refreshToken == "" {
-		return "", "", "", nil, &AccountError{
+		return "", "", nil, &AccountError{
 			Code: "missing_refresh_token", Message: "账号 auth 文件缺少 refresh_token", HTTPStatus: 400, Retryable: false,
 		}
 	}
@@ -258,7 +258,6 @@ func (service *AccountsService) prepareResign(authIndex, exactFileName string) (
 	if clientID == "" {
 		clientID = DefaultXAIOAuthClientID
 	}
-	previousAccess = extractTokenField(document, "access_token")
 
 	refresher = service.tokenRefresher
 	if refresher == nil {
@@ -268,10 +267,10 @@ func (service *AccountsService) prepareResign(authIndex, exactFileName string) (
 			ProxyURL: ResolveOutboundProxyURL(service.settings()),
 		}
 	}
-	return refreshToken, clientID, previousAccess, refresher, nil
+	return refreshToken, clientID, refresher, nil
 }
 
-func (service *AccountsService) commitResign(authIndex, exactFileName, previousAccess string, tokens TokenRefreshResult) (domain.AccountView, error) {
+func (service *AccountsService) commitResign(authIndex, exactFileName string, tokens TokenRefreshResult) (domain.AccountView, error) {
 	service.write.Lock()
 	defer service.write.Unlock()
 
@@ -289,11 +288,13 @@ func (service *AccountsService) commitResign(authIndex, exactFileName, previousA
 		return domain.AccountView{}, hostError("auth_save_failed", err)
 	}
 
-	// Optional write-back check: access_token should differ when the endpoint rotated it.
+	// Optional write-back check: the saved file must hold the token the endpoint
+	// returned. Comparing against the endpoint token (not the pre-resign one)
+	// keeps a non-rotating endpoint response from failing a successful save.
 	if verifiedDoc, verifyErr := service.host.GetAuthFile(authIndex); verifyErr == nil {
-		if next := extractTokenField(verifiedDoc, "access_token"); next != "" && previousAccess != "" && next == previousAccess {
+		if next := extractTokenField(verifiedDoc, "access_token"); next != "" && next != tokens.AccessToken {
 			return domain.AccountView{}, &AccountError{
-				Code: "write_verification_failed", Message: "重签写后 access_token 未变化", HTTPStatus: 502, Retryable: true,
+				Code: "write_verification_failed", Message: "重签写后读回的 access_token 与端点返回不一致", HTTPStatus: 502, Retryable: true,
 			}
 		}
 	}

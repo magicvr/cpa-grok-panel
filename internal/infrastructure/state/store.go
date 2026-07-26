@@ -17,7 +17,7 @@ import (
 const (
 	SchemaVersion = 1
 	PluginID      = "cpa-grok-panel"
-	PluginVersion = "0.8.0"
+	PluginVersion = "0.8.1"
 )
 
 type DedupeState struct {
