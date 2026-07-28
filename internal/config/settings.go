@@ -30,6 +30,11 @@ type Settings struct {
 	PriorityUnknown   int `json:"priority_unknown"`
 	PriorityError     int `json:"priority_error"`
 
+	// WatchProbeDelaySeconds is how long the auto-probe worker waits after
+	// ApplyAliveStatus(watch) before running source=auto probe. 0 = immediate.
+	// Manual / batch probes are unaffected. Range 0–600; default 15.
+	WatchProbeDelaySeconds int `json:"watch_probe_delay_seconds"`
+
 	// Legacy fields (pre-v0.7.0): still unmarshaled from JSON; ignored by policy except
 	// NormalizeSettings migration into priority_* when new fields are zero.
 	// watch_priority historically mirrored soft demotion; v0.8.0 maps into priority_watch when needed.

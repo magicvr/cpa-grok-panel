@@ -7,7 +7,7 @@
 **CLIProxyAPI（CPA）** 的 Grok / xAI OAuth 账号运维面板。
 
 在 CPA 管理页集中查看账号状态、Token 用量与套餐缓存，并安全地启用 / 停用 / 设置优先级 / 删除账号。  
-插件 id：`cpa-grok-panel` · 当前文档对应 **v0.8.3**（Linux **amd64 / arm64** · Windows **amd64 / arm64**）。
+插件 id：`cpa-grok-panel` · 当前文档对应 **v0.8.4**（Linux **amd64 / arm64** · Windows **amd64 / arm64**）。
 
 ## 友链
 
@@ -32,7 +32,7 @@
 | --- | --- |
 | **账号列表** | 展示 xAI OAuth 账号的套餐、启停、风控标记、优先级、请求数与用量 |
 | **批量测活** | 面板经 CPA `POST /v0/management/api-call`（`data` 字符串 body）对 `…/v1/responses` 发极短 grok-4.5 请求；结果 `POST /accounts/apply-probe`（`source=manual`）；**始终**绑定 priority；**不**顺带刷套餐 |
-| **自动测活** | Go 侧 `host.auth.get` 取 token + 可选 proxy，POST 同一 endpoint；**debt ≥ 阈值**先标【观察】再触发（`source=auto`） |
+| **自动测活** | Go 侧 `host.auth.get` 取 token + 可选 proxy，POST 同一 endpoint；**debt ≥ 阈值**先标【观察】，等待 `watch_probe_delay_seconds`（默认 15）后再触发（`source=auto`）；手动/批量测活无此延迟 |
 | **批量刷新套餐** | 独立按钮；原 billing 逻辑；**不**清掉测活结果 |
 | **套餐列** | badge：`Unknown`（plan=unknown）/ Free / SuperGrok / SuperGrok Heavy；失败记 unknown |
 | **存活列** | 唯一状态机：正常 / **观察** / 无效 / 死号 / 限流 / 异常 / 未知（中文 UI；存盘小写英文） |
@@ -42,7 +42,7 @@
 | **请求数 host 补偿** | `host.auth.list` success/failed 相对周期 baseline 的增量补偿；与每日清零兼容 |
 | **账号操作** | 单账号：启用/停用、测活、重签、删除；批量：启停、刷新优先级、测活、刷套餐、重签、安全删除（**无**手动设 priority / 降权） |
 | **批量重签（refresh_token）** | auth 文件 `refresh_token` 换票写回；**不含** SSO；成功后存活→未知 + `priority_unknown`；出站用 `outbound_proxy_url` / `CPA_GROK_OUTBOUND_PROXY`（≠ CPA `proxy-url`） |
-| **积分→观察→自动测活** | 失败按权重加 debt；成功可衰减；`debt ≥ debt_probe_threshold` → 清零 debt → **【观察】** + `priority_watch` → 自动测活；死号冻结积分 |
+| **积分→观察→自动测活** | 失败按权重加 debt；成功可衰减；`debt ≥ debt_probe_threshold` → 清零 debt → 入队 watch 流程 → **【观察】** + `priority_watch` → 延迟 N 秒 → 自动测活；等待中回血则跳过；死号冻结积分 |
 | **成功回血** | 任意 usage success 且存活≠正常 → 正常 + `priority_live` + 清 debt |
 | **外观主题** | 设置页：跟随 CPA / 暗色 / 亮色 |
 | **安全删除** | 删除前校验 `auth_index` 与精确文件名；成功后清理插件 state |
@@ -220,7 +220,7 @@ Content-Type: application/json
 | 场景 | 行为 |
 | --- | --- |
 | 任意测活结果（manual / auto） | 写 `probe_*` 并 **ApplyAliveStatus**（改 priority）；结果档 **不含** `watch`（`ClassifyProbeHTTP` / `ApplyProbeResult` 永不写观察） |
-| debt ≥ 阈值 | 清零 debt → **先** `ApplyAliveStatus(watch)`（`priority_watch`）→ **再** 入队自动测活 `source=auto` |
+| debt ≥ 阈值 | 清零 debt → 入队 watch 流程（不堵 usage）→ worker **先** `ApplyAliveStatus(watch)` → **等待** `watch_probe_delay_seconds`（默认 15，0=立即）→ 再检查 Decide 后自动测活 `source=auto` |
 | 成功 usage 且存活 ≠ 正常 | 标 **正常** + `priority_live` + 清 debt（含从观察回血） |
 | 重签成功 | `probe_status` 清空（未知）+ `priority_unknown` |
 
@@ -260,7 +260,7 @@ v0.7.0 **去掉**旧 demotion 档（watch/anomaly 作为降权 class）、half-o
 | --- | --- |
 | **success** | debt 衰减；若存活 ≠ 正常 → **正常** + `priority_live` + **清 debt**（含观察回血） |
 | **failure**（401/403 默认计分；429 可选） | 按 `debt_fail_*` 加分；**死号冻结积分**（不因积分再触发观察/测活） |
-| debt ≥ `debt_probe_threshold`（默认 2.0） | **debt=0** → **【观察】** + `priority_watch` → 自动测活（`source=auto`） |
+| debt ≥ `debt_probe_threshold`（默认 2.0） | **debt=0** → 入队 → **【观察】** + `priority_watch` → 延迟 `watch_probe_delay_seconds` → 自动测活（`source=auto`；等待中回血则跳过） |
 | 连败阈值 | **不再**触发测活（字段可保留，诊断不展示） |
 
 priority 由 worker / `ApplyAliveStatus` **异步或同步**写入（优先 Management fields；否则 `host.auth.save`）。
@@ -295,6 +295,7 @@ priority 由 worker / `ApplyAliveStatus` **异步或同步**写入（优先 Mana
 | `debt_success_decay` / `CPA_GROK_DEBT_SUCCESS_DECAY` | `1.0` | 成功请求 debt 衰减 |
 | `priority_live` / `CPA_GROK_PRIORITY_LIVE` | `0` | 正常态写入的 priority |
 | `priority_watch` / `CPA_GROK_PRIORITY_WATCH` | `-10` | 观察态 priority（仅积分达限写入） |
+| `watch_probe_delay_seconds` / `CPA_GROK_WATCH_PROBE_DELAY_SECONDS` | `15` | 写入【观察】后、自动测活前等待秒数（0–600；0=立即；手动/批量测活不受影响） |
 | `priority_invalid` / `CPA_GROK_PRIORITY_INVALID` | `-50` | 无效态 priority |
 | `priority_dead` / `CPA_GROK_PRIORITY_DEAD` | `-100` | 死号 priority（旧 `CPA_GROK_DEAD_PRIORITY` / `CPA_GROK_DEMOTION_PRIORITY` 为别名） |
 | `priority_throttled` / `CPA_GROK_PRIORITY_THROTTLED` | `-50` | 限流态 priority |
@@ -313,6 +314,12 @@ priority 由 worker / `ApplyAliveStatus` **异步或同步**写入（优先 Mana
 `CPA_GROK_MANAGEMENT_*` 变更后需重启插件进程。
 
 ## Changelog
+
+### v0.8.4
+
+- **存活摘要卡中性色**：下排「正常 / 限流 / 异常·观察 / 死号·无效」去掉红黄绿 `tone-*` 样式，与上排用量卡同一套中性 `.card` 边框/背景/数字色；行内 alive badge 色保留
+- **观察后延迟再测活**：积分达限仍异步入队；worker 先 `ApplyAliveStatus(watch)`，再等待 `watch_probe_delay_seconds`（默认 **15**，0=立即，范围 0–600）后执行 auto probe；等待期间成功回血等会再检查 Decide，合理则跳过；**手动/批量测活不受影响**
+- 设置项 / 环境变量：`watch_probe_delay_seconds` / `CPA_GROK_WATCH_PROBE_DELAY_SECONDS`；面板在观察 priority 附近可改
 
 ### v0.8.3
 
@@ -416,4 +423,4 @@ gh release upload v0.8.0 \
 - 评审与探测：[docs/reviews/](docs/reviews/)
 - 发行版：[Releases](https://github.com/magicvr/cpa-grok-panel/releases)
 
-README 以当前可安装版本 **v0.8.3** 为准。
+README 以当前可安装版本 **v0.8.4** 为准。

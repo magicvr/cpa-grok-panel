@@ -51,7 +51,7 @@ func TestRouterPanelPath(t *testing.T) {
 		t.Fatalf("not html panel: %s", string(resp.Body)[:80])
 	}
 	for _, marker := range []string{
-		"v0.8.3", "account_file_filter", "cpa_management_bearer", "data-1p-ignore",
+		"v0.8.4", "account_file_filter", "cpa_management_bearer", "data-1p-ignore",
 		"测活积分阈值", "debt_probe_threshold", "priority_live", "priority_watch", "priority_invalid", "priority_dead",
 		"priority_throttled", "priority_unknown", "priority_error", "priority-live", "priority-watch", "priority-unknown",
 		"data-sort=\"bot\"", "id=\"bot-filter\"", "matchesBot", "id=\"plan-filter\"", "matchesPlan",
@@ -74,6 +74,7 @@ func TestRouterPanelPath(t *testing.T) {
 		"syncPriorityForItem", "performRowResign", "performRowProbe", "data-action=\"probe\"", ">测活<", ">启用<",
 		"priority_unknown:-10", "默认 -10", "priority_watch:-10", "观察 priority", "option value=\"watch\"",
 		"runConcurrent(targets,batchConcurrency()", "成功 ${succeeded} · 失败 ${failed}",
+		"watch_probe_delay_seconds", "watch-probe-delay-seconds", "观察后测活延迟",
 	} {
 		if !strings.Contains(body, marker) {
 			t.Fatalf("panel missing %q", marker)
@@ -86,6 +87,7 @@ func TestRouterPanelPath(t *testing.T) {
 		`data-batch-action="set-priority"`, "performBatchSetPriority", "批量设置优先级",
 		`id="alive-breakdown"`, `id="alive-summary"`, `id="alive-card"`, "Math.min(3,batchConcurrency())",
 		">激活<",
+		"tone-live", "tone-warn", "tone-dead", ".card.tone-",
 	} {
 		if strings.Contains(body, forbidden) {
 			t.Fatalf("panel should not contain %q", forbidden)

@@ -26,6 +26,7 @@ func DefaultSettings() Settings {
 		DebtFail401:               1.5, DebtFail429: 0.5, DebtSuccessDecay: 1.0,
 		PriorityLive: 0, PriorityWatch: -10, PriorityInvalid: -50, PriorityDead: -100,
 		PriorityThrottled: -50, PriorityUnknown: -10, PriorityError: -50,
+		WatchProbeDelaySeconds: 15,
 		// Legacy mirrors (ignored by v0.7 policy; kept for older JSON readers).
 		// WatchPriority maps into priority_watch on upgrade when priority_watch is unset.
 		WatchPriority: -10, AnomalyPriority: -50, DeadPriority: -100,
@@ -108,6 +109,7 @@ func LoadSettings() Settings {
 	settings.PriorityThrottled = envInt("CPA_GROK_PRIORITY_THROTTLED", settings.PriorityThrottled, -1_000_000, 1_000_000)
 	settings.PriorityUnknown = envInt("CPA_GROK_PRIORITY_UNKNOWN", settings.PriorityUnknown, -1_000_000, 1_000_000)
 	settings.PriorityError = envInt("CPA_GROK_PRIORITY_ERROR", settings.PriorityError, -1_000_000, 1_000_000)
+	settings.WatchProbeDelaySeconds = envInt("CPA_GROK_WATCH_PROBE_DELAY_SECONDS", settings.WatchProbeDelaySeconds, 0, 600)
 	// Legacy env aliases → new fields when new env unset.
 	if v := strings.TrimSpace(os.Getenv("CPA_GROK_DEAD_PRIORITY")); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
@@ -258,6 +260,12 @@ func NormalizeSettings(settings Settings) Settings {
 	settings.WatchPriority = settings.PriorityWatch
 	settings.SoftDemotionPriority = settings.PriorityWatch
 	settings.SoftDebtThreshold = settings.DebtProbeThreshold
+	if settings.WatchProbeDelaySeconds < 0 {
+		settings.WatchProbeDelaySeconds = 0
+	}
+	if settings.WatchProbeDelaySeconds > 600 {
+		settings.WatchProbeDelaySeconds = 600
+	}
 	return settings
 }
 

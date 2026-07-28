@@ -24,26 +24,53 @@ type probeJob struct {
 // ProbeWorker runs automatic alive probes from debt-triggered enqueue.
 // v0.8.2: it also applies the debt-triggered watch tier asynchronously so
 // usage.handle never blocks on host priority writes.
+// v0.8.4: after ApplyAliveStatus(watch), waits watch_probe_delay_seconds
+// (default 15) before the auto probe so a success heal can cancel it.
 type ProbeWorker struct {
-	accounts      *AccountsService
-	store         *stateinfra.Store
-	queue         chan probeJob
-	stop          chan struct{}
-	done          chan struct{}
-	once          sync.Once
-	interval      time.Duration
-	lastAutoProbe map[string]time.Time // touched only by the run goroutine / ProcessJob callers in tests
+	accounts         *AccountsService
+	store            *stateinfra.Store
+	settingsFallback Settings
+	queue            chan probeJob
+	stop             chan struct{}
+	done             chan struct{}
+	once             sync.Once
+	interval         time.Duration
+	lastAutoProbe    map[string]time.Time // touched only by the run goroutine / ProcessJob callers in tests
+	// sleep is interruptible; returns false if stop fired. Tests may override.
+	sleep func(d time.Duration, stop <-chan struct{}) bool
+	// autoProbe, when set, replaces accounts.ProbeAccount (tests only).
+	autoProbe func(authIndex string)
 }
 
-func NewProbeWorker(accounts *AccountsService, store *stateinfra.Store) *ProbeWorker {
+func NewProbeWorker(accounts *AccountsService, store *stateinfra.Store, settings ...Settings) *ProbeWorker {
+	fallback := DefaultSettings()
+	if len(settings) > 0 {
+		fallback = NormalizeSettings(settings[0])
+	}
 	return &ProbeWorker{
-		accounts:      accounts,
-		store:         store,
-		queue:         make(chan probeJob, probeQueueSize),
-		stop:          make(chan struct{}),
-		done:          make(chan struct{}),
-		interval:      probeScanInterval,
-		lastAutoProbe: make(map[string]time.Time),
+		accounts:         accounts,
+		store:            store,
+		settingsFallback: fallback,
+		queue:            make(chan probeJob, probeQueueSize),
+		stop:             make(chan struct{}),
+		done:             make(chan struct{}),
+		interval:         probeScanInterval,
+		lastAutoProbe:    make(map[string]time.Time),
+		sleep:            interruptibleSleep,
+	}
+}
+
+func interruptibleSleep(d time.Duration, stop <-chan struct{}) bool {
+	if d <= 0 {
+		return true
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return true
+	case <-stop:
+		return false
 	}
 }
 
@@ -56,7 +83,8 @@ func (worker *ProbeWorker) EnqueueProbe(authIndex string) {
 }
 
 // EnqueueWatchProbe schedules the debt-triggered watch write followed by an
-// auto probe. UsageService picks this up via the watchProbeEnqueuer interface.
+// auto probe (after watch_probe_delay_seconds). UsageService picks this up via
+// the watchProbeEnqueuer interface.
 func (worker *ProbeWorker) EnqueueWatchProbe(authIndex string) {
 	worker.enqueue(authIndex, true)
 }
@@ -85,6 +113,13 @@ func (worker *ProbeWorker) ProcessOnce() {
 	// v0.7.0: no scheduled NextProbeAt scan.
 }
 
+func (worker *ProbeWorker) settings() Settings {
+	if persisted := worker.store.View().Settings; persisted != nil {
+		return NormalizeSettings(*persisted)
+	}
+	return worker.settingsFallback
+}
+
 // DecideAutoWatchProbe evaluates a debt-triggered job against the account
 // state at processing time. Exported for tests.
 //
@@ -106,15 +141,36 @@ func DecideAutoWatchProbe(state domain.AccountState) (applyWatch, probe bool) {
 	return !domain.IsUnhealthyProbe(status), true
 }
 
+// ProcessJob runs one probe job. Exported for tests.
+func (worker *ProbeWorker) ProcessJob(jobAuthIndex string, applyWatch bool) {
+	worker.processJob(probeJob{authIndex: jobAuthIndex, applyWatch: applyWatch})
+}
+
 func (worker *ProbeWorker) processJob(job probeJob) {
 	state := worker.store.View().Accounts[job.authIndex]
 	if job.applyWatch {
-		applyWatch, probe := DecideAutoWatchProbe(state)
-		if applyWatch {
+		doWatch, doProbe := DecideAutoWatchProbe(state)
+		if doWatch {
 			// Errors are tolerated: the probe below re-binds priority anyway.
 			_, _ = worker.accounts.ApplyAliveStatus(job.authIndex, domain.ProbeStatusWatch, false)
 		}
-		if !probe {
+		if !doProbe {
+			return
+		}
+		// v0.8.4: wait after watch so a success heal during the window can cancel the probe.
+		delaySec := worker.settings().WatchProbeDelaySeconds
+		if delaySec > 0 {
+			sleep := worker.sleep
+			if sleep == nil {
+				sleep = interruptibleSleep
+			}
+			if !sleep(time.Duration(delaySec)*time.Second, worker.stop) {
+				return
+			}
+		}
+		// Re-check after delay: skip if healed to live / dead / otherwise Decide says no probe.
+		state = worker.store.View().Accounts[job.authIndex]
+		if _, stillProbe := DecideAutoWatchProbe(state); !stillProbe {
 			return
 		}
 	} else if domain.NormalizeProbeStatus(state.Quota.ProbeStatus, state.Quota.ProbeHTTP) == domain.ProbeStatusDead {
@@ -124,6 +180,10 @@ func (worker *ProbeWorker) processJob(job probeJob) {
 		return
 	}
 	worker.lastAutoProbe[job.authIndex] = time.Now()
+	if worker.autoProbe != nil {
+		worker.autoProbe(job.authIndex)
+		return
+	}
 	_, _ = worker.accounts.ProbeAccount(job.authIndex, "", domain.ProbeSourceAuto)
 }
 
