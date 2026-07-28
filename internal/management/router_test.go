@@ -51,7 +51,7 @@ func TestRouterPanelPath(t *testing.T) {
 		t.Fatalf("not html panel: %s", string(resp.Body)[:80])
 	}
 	for _, marker := range []string{
-		"v0.8.2", "account_file_filter", "cpa_management_bearer", "data-1p-ignore",
+		"v0.8.3", "account_file_filter", "cpa_management_bearer", "data-1p-ignore",
 		"测活积分阈值", "debt_probe_threshold", "priority_live", "priority_watch", "priority_invalid", "priority_dead",
 		"priority_throttled", "priority_unknown", "priority_error", "priority-live", "priority-watch", "priority-unknown",
 		"data-sort=\"bot\"", "id=\"bot-filter\"", "matchesBot", "id=\"plan-filter\"", "matchesPlan",
@@ -68,7 +68,8 @@ func TestRouterPanelPath(t *testing.T) {
 		"html[data-panel-theme=\"light\"]", "外观 / 主题", "跟随系统（跟随 CPA）", "debt_fail_401", "debt_fail_429",
 		"debt_success_decay", "outbound_proxy_url", "出站代理（批量重签）", "CPA_GROK_OUTBOUND_PROXY",
 		"executeAccountAction", "statusCell(item)", "unavailable=true", "CPA 标记该凭证当前不可调度",
-		"id=\"alive-summary\"", "isDemotedEffective", "matchesAliveFilter",
+		"id=\"summary-live\"", "id=\"summary-throttled\"", "id=\"summary-error-watch\"", "id=\"summary-dead-invalid\"",
+			"cards-usage", "cards-alive", "异常/观察", "死号/无效", "isDemotedEffective", "matchesAliveFilter",
 		"data-batch-action=\"refresh-priority\"", "刷新优先级", "performBatchRefreshPriority", "/accounts/sync-priority",
 		"syncPriorityForItem", "performRowResign", "performRowProbe", "data-action=\"probe\"", ">测活<", ">启用<",
 		"priority_unknown:-10", "默认 -10", "priority_watch:-10", "观察 priority", "option value=\"watch\"",
@@ -83,7 +84,7 @@ func TestRouterPanelPath(t *testing.T) {
 		`data-action="demote"`, "matchesDemotionFilter", "demotionClassLabel",
 		`id="demoted-card"`, "watch_reprobe_minutes", "观察复测",
 		`data-batch-action="set-priority"`, "performBatchSetPriority", "批量设置优先级",
-		`id="alive-breakdown"`, "Math.min(3,batchConcurrency())",
+		`id="alive-breakdown"`, `id="alive-summary"`, `id="alive-card"`, "Math.min(3,batchConcurrency())",
 		">激活<",
 	} {
 		if strings.Contains(body, forbidden) {

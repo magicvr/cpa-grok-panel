@@ -7,7 +7,7 @@
 **CLIProxyAPI（CPA）** 的 Grok / xAI OAuth 账号运维面板。
 
 在 CPA 管理页集中查看账号状态、Token 用量与套餐缓存，并安全地启用 / 停用 / 设置优先级 / 删除账号。  
-插件 id：`cpa-grok-panel` · 当前文档对应 **v0.8.0**（Linux **amd64 / arm64** · Windows **amd64 / arm64**）。
+插件 id：`cpa-grok-panel` · 当前文档对应 **v0.8.3**（Linux **amd64 / arm64** · Windows **amd64 / arm64**）。
 
 ## 友链
 
@@ -184,7 +184,7 @@ Content-Type: application/json
 - 搜索文件名；筛选项：**存活 → 套餐 → 风控 → 状态**
 - 分页 20 / 50 / 100
 - 可排序：账号文件、套餐、存活、状态、风控、优先级、用量、成功 / 失败数
-- 顶部汇总：账号数、存活（正常大数字）、成功 / 失败请求、累计 Token（无存活分项小字）
+- 顶部汇总两排：上排用量（账号数 / 成功 / 失败 / 累计 Token）；下排存活（正常 / 限流 / 异常·观察 / 死号·无效），悬停可看细拆
 - `is_demoted`：便捷字段 = `probe_status` 非 live 且非 unknown（列表以存活 + priority 为准）
 
 ### 套餐、存活与测活
@@ -314,6 +314,11 @@ priority 由 worker / `ApplyAliveStatus` **异步或同步**写入（优先 Mana
 
 ## Changelog
 
+### v0.8.3
+
+- **摘要卡两排**：去掉单一「存活」大卡；上排用量（账号数 / 成功 / 失败 / 累计 Token），下排存活汇总（正常 / 限流 / 异常·观察 / 死号·无效）
+- 悬停细拆：异常/观察、死号/无效；未知数量挂在账号数 title
+
 ### v0.8.0
 
 - **存活新增【观察】**：`probe_status=watch`，UI「观察」，默认 `priority_watch=-10`
@@ -411,4 +416,4 @@ gh release upload v0.8.0 \
 - 评审与探测：[docs/reviews/](docs/reviews/)
 - 发行版：[Releases](https://github.com/magicvr/cpa-grok-panel/releases)
 
-README 以当前可安装版本 **v0.8.0** 为准。
+README 以当前可安装版本 **v0.8.3** 为准。
