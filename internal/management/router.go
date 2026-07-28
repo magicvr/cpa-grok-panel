@@ -313,6 +313,7 @@ type settingsUpdateRequest struct {
 	PriorityThrottled          *int     `json:"priority_throttled"`
 	PriorityUnknown            *int     `json:"priority_unknown"`
 	PriorityError              *int     `json:"priority_error"`
+	WatchProbeDelaySeconds     *int     `json:"watch_probe_delay_seconds"`
 	// Legacy aliases (accepted, mapped into priority_*).
 	WatchPriority           *int     `json:"watch_priority"`
 	AnomalyPriority         *int     `json:"anomaly_priority"`
@@ -348,6 +349,7 @@ func (router *Router) updateSettings(update settingsUpdateRequest) (application.
 		update.DebtProbeThreshold == nil && update.DebtFail401 == nil && update.DebtFail429 == nil && update.DebtSuccessDecay == nil &&
 		update.PriorityLive == nil && update.PriorityWatch == nil && update.PriorityInvalid == nil && update.PriorityDead == nil &&
 		update.PriorityThrottled == nil && update.PriorityUnknown == nil && update.PriorityError == nil &&
+		update.WatchProbeDelaySeconds == nil &&
 		update.WatchPriority == nil && update.AnomalyPriority == nil && update.DeadPriority == nil &&
 		update.DefaultRestorePriority == nil &&
 		update.SoftDemotionPriority == nil && update.SoftDebtThreshold == nil && update.HardDebtThreshold == nil && update.DemotionPriority == nil &&
@@ -403,12 +405,15 @@ func (router *Router) updateSettings(update settingsUpdateRequest) (application.
 		"priority_dead": update.PriorityDead, "priority_throttled": update.PriorityThrottled,
 		"priority_unknown": update.PriorityUnknown, "priority_error": update.PriorityError,
 		"watch_priority": update.WatchPriority, "anomaly_priority": update.AnomalyPriority,
-		"dead_priority": update.DeadPriority,
+		"dead_priority":          update.DeadPriority,
 		"soft_demotion_priority": update.SoftDemotionPriority, "demotion_priority": update.DemotionPriority,
 	} {
 		if value != nil && *value == 0 {
 			return application.Settings{}, fmt.Errorf("%s 暂不支持设为 0（内部以 0 表示未设置，会被默认值覆盖）；仅 priority_live 可为 0", name)
 		}
+	}
+	if update.WatchProbeDelaySeconds != nil && (*update.WatchProbeDelaySeconds < 0 || *update.WatchProbeDelaySeconds > 600) {
+		return application.Settings{}, fmt.Errorf("watch_probe_delay_seconds 必须在 0..600 范围内")
 	}
 	if update.FreeUserDailyTokenLimit != nil && *update.FreeUserDailyTokenLimit < 1 {
 		return application.Settings{}, fmt.Errorf("free_user_daily_token_limit 必须大于等于 1")
@@ -501,6 +506,9 @@ func (router *Router) updateSettings(update settingsUpdateRequest) (application.
 		}
 		if update.PriorityInvalid == nil && update.AnomalyPriority != nil {
 			settings.PriorityInvalid = *update.AnomalyPriority
+		}
+		if update.WatchProbeDelaySeconds != nil {
+			settings.WatchProbeDelaySeconds = *update.WatchProbeDelaySeconds
 		}
 		// Keep legacy mirrors for persisted JSON readers.
 		settings.DeadPriority = settings.PriorityDead

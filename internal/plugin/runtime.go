@@ -128,7 +128,7 @@ func (runtime *Runtime) ensureReady(dataDir string) error {
 		accounts.SetPriorityWriter(priorityWriter)
 	}
 	worker := application.NewDemotionWorker(accounts, store, settings)
-	probeWorker := application.NewProbeWorker(accounts, store)
+	probeWorker := application.NewProbeWorker(accounts, store, settings)
 	usageResetWorker := application.NewUsageResetWorker(store, settings)
 	runtime.store = store
 	runtime.worker = worker
